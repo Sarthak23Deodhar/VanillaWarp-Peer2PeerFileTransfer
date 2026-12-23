@@ -1,7 +1,14 @@
 # Build and runtime output
 /out/
+/bin/
+*.class
 /node_modules/
 *.db
 *.db-shm
 *.db-wal
 /sqlite-jdbc.jar
+
+# Local environment overrides
+.env
+.env.local
+.env.*.local

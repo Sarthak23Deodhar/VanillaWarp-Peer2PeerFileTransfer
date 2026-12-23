@@ -1,6 +1,20 @@
 # VanillaWarp
 
-Share files between browsers with a short code, without recipient accounts. The sender approves the connection and **both people compare eight words using a trusted separate call or chat**. File data travels over encrypted WebRTC, directly when possible or through an optional TURN relay. The Java server on the owner's laptop only coordinates connections; GitHub Pages hosts the website.
+VanillaWarp is a browser-based peer-to-peer file and folder transfer app coordinated by a lightweight Java 17 signaling server.
+Share files between browsers using a short 8-character code with no recipient accounts or server-side file storage.
+Both peers compare an eight-word verification phrase over a trusted channel before encrypted WebRTC data flows directly (or via an optional TURN relay).
+GitHub Pages hosts the static frontend while your machine runs signaling only.
+
+## Quick start
+
+```sh
+# 1. Compile and start the local signaling server (JDK 17+)
+mkdir -p out/vanillawarp
+javac -d out/vanillawarp src/com/transfer/network/WebRelayServer.java src/com/transfer/gui/P2PApplicationGUI.java
+java -cp out/vanillawarp WebRelayServer
+```
+
+Open `http://localhost:8080/` in your browser (override the port with `PORT`). On Windows, double-click **`run.bat`** to compile, start the server with a public localhost.run SSH tunnel, and publish to GitHub Pages. See [`.env.example`](.env.example) for optional environment variables. Project documentation is in [`docs/VANILLAWARP.docx`](docs/VANILLAWARP.docx).
 
 ## Before you start
 
