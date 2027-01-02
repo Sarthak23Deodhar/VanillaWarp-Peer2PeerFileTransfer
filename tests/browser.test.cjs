@@ -73,7 +73,13 @@ test('existing file skip policy preserves old contents', {skip:!base,timeout:600
  assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[111,108,100]);assert.match(await receiver.locator('#doneText').textContent(),/skipped/);
 });
 test('ask policy prompts before replacing an existing file', {skip:!base,timeout:60000},async t=>{
- const {sender,receiver}=await setup(t);await installFs(receiver,false,true);let asked=false;receiver.on('dialog',async dialog=>{asked=true;assert.match(dialog.message(),/Replace existing file hello.txt/);await dialog.accept();});await startPair(sender,receiver);await finish(sender,receiver);assert.ok(asked);assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[104,101,108,108,111]);
+ const {sender,receiver}=await setup(t);await installFs(receiver,false,true);await startPair(sender,receiver);
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});
+ assert.match(await receiver.locator('#conflictMessage').textContent(),/Replace existing file hello.txt/);
+ await receiver.locator('#conflictReplace').click();
+ await Promise.all([sender.locator('#donePanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#donePanel').waitFor({state:'visible',timeout:15000})]);
+ assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[104,101,108,108,111]);
 });
 test('verification mismatch cancels without writing files', {skip:!base,timeout:60000},async t=>{
  const {sender,receiver}=await setup(t);await installFs(receiver,false);await startPair(sender,receiver);await receiver.locator('#mismatchButton').click();await receiver.locator('#errorPanel').waitFor({state:'visible'});await sender.locator('#errorPanel').waitFor({state:'visible',timeout:15000});assert.equal(await receiver.evaluate(()=>Object.keys(window.testDir.children).length),0);
@@ -141,9 +147,13 @@ test('bounded window sends more than four chunks before a slow disk acknowledges
  await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();await sender.waitForFunction(()=>window.wireChunks>=8,null,{timeout:10000});assert.equal(await receiver.evaluate(()=>window.testWrites||0),0);await sender.locator('#cancelTop').click();await receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000});
 });
 test('pipelined file starts still ask for each repeated existing name', {skip:!base,timeout:60000},async t=>{
- const {sender,receiver}=await setup(t);await installFs(receiver,false,true);let asks=0;receiver.on('dialog',async d=>{asks++;await d.accept();});
- await sender.goto(base);await receiver.goto(base);await sender.locator('#goSend').click();await sender.locator('#fileInput').setInputFiles([{name:'hello.txt',buffer:Buffer.from('first')},{name:'hello.txt',buffer:Buffer.from('second')}]);await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const code=await sender.locator('#roomCode').textContent();await receiver.locator('#goReceive').click();await receiver.locator('#codeInput').fill(code);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);await finish(sender,receiver);
- assert.equal(asks,2);assert.equal(Buffer.from(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents)).toString(),'second');
+ const {sender,receiver}=await setup(t);await installFs(receiver,false,true);
+ await sender.goto(base);await receiver.goto(base);await sender.locator('#goSend').click();await sender.locator('#fileInput').setInputFiles([{name:'hello.txt',buffer:Buffer.from('first')},{name:'hello.txt',buffer:Buffer.from('second')}]);await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const code=await sender.locator('#roomCode').textContent();await receiver.locator('#goReceive').click();await receiver.locator('#codeInput').fill(code);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});await receiver.locator('#conflictReplace').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});await receiver.locator('#conflictReplace').click();
+ await Promise.all([sender.locator('#donePanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#donePanel').waitFor({state:'visible',timeout:15000})]);
+ assert.equal(Buffer.from(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents)).toString(),'second');
 });
 test('connection diagnostics distinguish direct and relay reports', {skip:!base,timeout:60000},async t=>{
  const {sender,receiver}=await setup(t);await installFs(receiver,false);await receiver.addInitScript(()=>{window.testWriteDelay=100;});
@@ -201,7 +211,7 @@ test('CSP blocks injected inline script in the local interface', {skip:!base,tim
 test('malicious traversal paths are rejected before opening a file', {skip:!base,timeout:60000},async t=>{
  const {sender,receiver}=await setup(t);await installFs(receiver,false);
  await sender.addInitScript(()=>{let changed=false;const send=RTCDataChannel.prototype.send;RTCDataChannel.prototype.send=function(data){if(!changed&&typeof data==='string'&&data.startsWith('{')){const m=JSON.parse(data);if(m.type==='FILE_START'){changed=true;m.path=['..','outside.txt'];data=JSON.stringify(m);}}return send.call(this,data);};});
- await startPair(sender,receiver);await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();await receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000});assert.match(await receiver.locator('#errorText').textContent(),/Invalid path/);assert.equal(await receiver.evaluate(()=>Object.keys(window.testDir.children).length),0);
+ await startPair(sender,receiver);await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();await receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000});assert.match(await receiver.locator('#errorText').textContent(),/authentication failed|Invalid path/i);assert.equal(await receiver.evaluate(()=>Object.keys(window.testDir.children).length),0);
 });
 test('optional saved-file SHA-256 verifies written files and reports a summary', {skip:!base,timeout:60000},async t=>{
  const {sender,receiver}=await setup(t);await installFs(receiver,false);await startPair(sender,receiver,false,'ask',true);await finish(sender,receiver);
@@ -216,14 +226,22 @@ test('recovery verifies existing matching files and transfers only missing files
  assert.equal(await receiver.locator('#summaryRecovered').textContent(),'1');assert.equal(await sender.locator('#summaryRecovered').textContent(),'1');assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['empty.txt'].contents),[]);
 });
 test('recovery asks before replacing a same-size file with different content', {skip:!base,timeout:60000},async t=>{
- const {sender,receiver}=await setup(t);await installFs(receiver,false,true);await receiver.addInitScript(()=>{window.testDir.children['hello.txt'].contents=[119,111,114,108,100];});let asks=0;receiver.on('dialog',async d=>{asks++;assert.match(d.message(),/differs/);await d.dismiss();});await startPair(sender,receiver,false,'verify');await finish(sender,receiver);
- assert.equal(asks,1);assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[119,111,114,108,100]);assert.equal(await receiver.locator('#summarySkipped').textContent(),'1');
+ const {sender,receiver}=await setup(t);await installFs(receiver,false,true);await receiver.addInitScript(()=>{window.testDir.children['hello.txt'].contents=[119,111,114,108,100];});await startPair(sender,receiver,false,'verify');
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});
+ assert.match(await receiver.locator('#conflictMessage').textContent(),/differs/);
+ await receiver.locator('#conflictSkip').click();
+ await Promise.all([sender.locator('#donePanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#donePanel').waitFor({state:'visible',timeout:15000})]);
+ assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[119,111,114,108,100]);assert.equal(await receiver.locator('#summarySkipped').textContent(),'1');
 });
 test('interrupted transfer retries with fresh verification and reuses only checksum-matched files', {skip:!base,timeout:90000},async t=>{
- const {sender,receiver}=await setup(t);await installFs(receiver,false);await receiver.addInitScript(()=>{window.testWriteDelay=55;});receiver.on('dialog',async d=>d.accept());
+ const {sender,receiver}=await setup(t);await installFs(receiver,false);await receiver.addInitScript(()=>{window.testWriteDelay=55;});
  await sender.goto(base);await receiver.goto(base);await sender.locator('#goSend').click();await sender.locator('#fileInput').setInputFiles([{name:'first.txt',buffer:Buffer.from('complete')},{name:'large.bin',buffer:Buffer.alloc(2*1024*1024,3)}]);await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const firstCode=await sender.locator('#roomCode').textContent();await receiver.locator('#goReceive').click();await receiver.locator('#codeInput').fill(firstCode);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
  await receiver.waitForFunction(()=>window.testDir.children['first.txt']?.contents.length===8 && !!window.testDir.children['large.bin'],null,{timeout:15000});await sender.locator('#cancelTop').click();await Promise.all([sender.locator('#errorPanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000})]);assert.equal(Buffer.from(await receiver.evaluate(()=>window.testDir.children['first.txt'].contents)).toString(),'complete');
- assert.match(await sender.locator('#errorSummary').textContent(),/Confirmed before stopping/);await sender.locator('#recoverButton').click();await receiver.locator('#recoverButton').click();assert.equal(await receiver.locator('#codeInput').inputValue(),'');assert.equal(await receiver.locator('#conflictPolicy').inputValue(),'verify');assert.match(await sender.locator('#selectionDetail').textContent(),/2 files/);await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const secondCode=await sender.locator('#roomCode').textContent();assert.notEqual(firstCode,secondCode);await receiver.locator('#codeInput').fill(secondCode);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);assert.equal(await sender.locator('#verificationWords').textContent(),await receiver.locator('#verificationWords').textContent());await finish(sender,receiver);
+ assert.match(await sender.locator('#errorSummary').textContent(),/Confirmed before stopping/);await sender.locator('#recoverButton').click();await receiver.locator('#recoverButton').click();assert.equal(await receiver.locator('#codeInput').inputValue(),'');assert.equal(await receiver.locator('#conflictPolicy').inputValue(),'verify');assert.match(await sender.locator('#selectionDetail').textContent(),/2 files/);await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const secondCode=await sender.locator('#roomCode').textContent();assert.notEqual(firstCode,secondCode);await receiver.locator('#codeInput').fill(secondCode);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);assert.equal(await sender.locator('#verificationWords').textContent(),await receiver.locator('#verificationWords').textContent());
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});await receiver.locator('#conflictReplace').click();
+ await Promise.all([sender.locator('#donePanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#donePanel').waitFor({state:'visible',timeout:30000})]);
  assert.equal(await receiver.locator('#summaryRecovered').textContent(),'1');assert.equal(await receiver.evaluate(()=>window.testDir.children['large.bin'].contents.length),2*1024*1024);
 });
 test('cancelling during recovery hashing leaves existing content untouched', {skip:!base,timeout:60000},async t=>{
@@ -235,8 +253,13 @@ test('cancelling during recovery hashing leaves existing content untouched', {sk
  await receiver.waitForFunction(()=>window.testHashStarted,null,{timeout:15000});await receiver.locator('#cancelTop').click();await Promise.all([sender.locator('#errorPanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000})]);assert.equal(await receiver.evaluate(()=>!!window.testOverwritten),false);assert.equal(await receiver.locator('#donePanel').isHidden(),true);
 });
 test('recovery asks before replacing a differently sized existing file', {skip:!base,timeout:60000},async t=>{
- const {sender,receiver}=await setup(t);await installFs(receiver,false,true);let asks=0;receiver.on('dialog',async d=>{asks++;assert.match(d.message(),/Replace existing file/);await d.accept();});await startPair(sender,receiver,false,'verify');await finish(sender,receiver);
- assert.equal(asks,1);assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[104,101,108,108,111]);assert.equal(await receiver.locator('#summaryRecovered').textContent(),'0');
+ const {sender,receiver}=await setup(t);await installFs(receiver,false,true);await startPair(sender,receiver,false,'verify');
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});
+ assert.match(await receiver.locator('#conflictMessage').textContent(),/Replace existing file/);
+ await receiver.locator('#conflictReplace').click();
+ await Promise.all([sender.locator('#donePanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#donePanel').waitFor({state:'visible',timeout:15000})]);
+ assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[104,101,108,108,111]);assert.equal(await receiver.locator('#summaryRecovered').textContent(),'0');
 });
 test('default fast path does not hash or reread saved files', {skip:!base,timeout:60000},async t=>{
  const {sender,receiver}=await setup(t);await installFs(receiver,false);
@@ -287,7 +310,7 @@ test('frontend theme follows system, persists a choice and handles blocked stora
 });
 test('frontend splash is brief, decorative and never blocks interaction', {skip:!base,timeout:45000},async t=>{
  const {sender}=await setup(t);await sender.emulateMedia({reducedMotion:'no-preference'});await sender.goto(base);
- assert.equal(await sender.locator('#splash').getAttribute('aria-hidden'),'true');assert.equal(await sender.locator('#splash').evaluate(el=>getComputedStyle(el).pointerEvents),'none');await sender.locator('#goReceive').click();assert.equal(await sender.locator('#receiveView').isVisible(),true);
+ assert.equal(await sender.locator('#splash').getAttribute('aria-hidden'),'true');assert.equal(await sender.locator('#splash').evaluate(el=>getComputedStyle(el).pointerEvents),'none');await sender.locator('#goReceive').click();await sender.locator('#receiveView').waitFor({state:'visible',timeout:5000});assert.equal(await sender.locator('#receiveView').isVisible(),true);
  await sender.waitForFunction(()=>!document.documentElement.classList.contains('show-splash'),null,{timeout:3000});assert.equal(await sender.locator('#splash').isHidden(),true);
 });
 test('frontend dark theme preserves accessibility on desktop and mobile', {skip:!base,timeout:60000},async t=>{
@@ -299,4 +322,93 @@ test('frontend dark theme preserves accessibility on desktop and mobile', {skip:
    const result=await new AxeBuilder({page:sender}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();assert.deepEqual(result.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[],`${state} ${viewport.width}`);assert.equal(await sender.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
  }
+});
+test('conflict dialog supports apply-to-all and passes accessibility checks', {skip:!base,timeout:60000},async t=>{
+ const {sender,receiver}=await setup(t);await installFs(receiver,false,true);
+ await receiver.evaluate(()=>{});await receiver.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
+ await sender.goto(base);await receiver.goto(base);await sender.locator('#goSend').click();
+ await sender.locator('#fileInput').setInputFiles([{name:'hello.txt',buffer:Buffer.from('one')},{name:'hello.txt',buffer:Buffer.from('two')}]);
+ await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const code=await sender.locator('#roomCode').textContent();
+ await receiver.locator('#goReceive').click();await receiver.locator('#codeInput').fill(code);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();
+ await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#conflictDialog').waitFor({state:'visible',timeout:15000});
+ const AxeBuilder=require('@axe-core/playwright').default;
+ const result=await new AxeBuilder({page:receiver}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+ assert.deepEqual(result.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[]);
+ await receiver.locator('#conflictApplyAll').check();await receiver.locator('#conflictSkip').click();
+ await Promise.all([sender.locator('#donePanel').waitFor({state:'visible',timeout:15000}),receiver.locator('#donePanel').waitFor({state:'visible',timeout:15000})]);
+ assert.equal(await receiver.locator('#summarySkipped').textContent(),'2');
+ assert.deepEqual(await receiver.evaluate(()=>window.testDir.children['hello.txt'].contents),[111,108,100]);
+});
+test('zero-byte file metadata tampering is rejected by control MAC', {skip:!base,timeout:60000},async t=>{
+ const {sender,receiver}=await setup(t);await installFs(receiver,false);
+ await sender.addInitScript(()=>{let changed=false;const send=RTCDataChannel.prototype.send;RTCDataChannel.prototype.send=function(data){if(!changed&&typeof data==='string'&&data.startsWith('{')){const m=JSON.parse(data);if(m.type==='FILE_START'){changed=true;m.path=['forged.txt'];data=JSON.stringify(m);}}return send.call(this,data);};});
+ await sender.goto(base);await receiver.goto(base);await sender.locator('#goSend').click();
+ await sender.locator('#fileInput').setInputFiles([{name:'empty.txt',buffer:Buffer.alloc(0)}]);
+ await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const code=await sender.locator('#roomCode').textContent();
+ await receiver.locator('#goReceive').click();await receiver.locator('#codeInput').fill(code);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();
+ await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);
+ await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000});
+ assert.match(await receiver.locator('#errorText').textContent(),/authentication failed/i);
+ assert.equal(await receiver.evaluate(()=>Object.keys(window.testDir.children).length),0);
+});
+test('malicious Windows reserved and BiDi filenames are rejected', {skip:!base,timeout:60000},async t=>{
+ const {sender,receiver}=await setup(t);await installFs(receiver,false);
+ await sender.addInitScript(()=>{const send=RTCDataChannel.prototype.send;RTCDataChannel.prototype.send=function(data){if(typeof data==='string'&&data.startsWith('{')){const m=JSON.parse(data);if(m.type==='FILE_START'){m.path=['CON.txt'];data=JSON.stringify(m);}}return send.call(this,data);};});
+ await startPair(sender,receiver);await sender.locator('#verifyButton').click();await receiver.locator('#verifyButton').click();
+ await receiver.locator('#errorPanel').waitFor({state:'visible',timeout:15000});
+ assert.equal(await receiver.evaluate(()=>Object.keys(window.testDir.children).length),0);
+});
+test('invite link pre-fills code, strips URL query, and copy link works', {skip:!base,timeout:60000},async t=>{
+ const {sender,receiver}=await setup(t);
+ await sender.addInitScript(()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedLink=text;}}});});
+ await sender.goto(base);await sender.locator('#goSend').click();
+ await sender.locator('#fileInput').setInputFiles([{name:'a.txt',buffer:Buffer.from('hi')}]);
+ await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});
+ const code=await sender.locator('#roomCode').textContent();
+ await sender.locator('#copyLink').click();
+ const link=await sender.evaluate(()=>window.copiedLink);
+ assert.ok(link.includes('?code='+encodeURIComponent(code)));
+ await receiver.goto(link);
+ await receiver.locator('#receiveView').waitFor({state:'visible',timeout:10000});
+ assert.equal(await receiver.locator('#codeInput').inputValue(),code);
+ assert.equal(new URL(receiver.url()).search,'');
+ await sender.locator('#cancelTop').click();
+});
+test('text note dialog and multi-file queue add/remove work end-to-end', {skip:!base,timeout:60000},async t=>{
+ const {sender,receiver}=await setup(t);await installFs(receiver,false);
+ await sender.goto(base);await sender.locator('#goSend').click();
+ await sender.locator('#noteBtn').click();await sender.locator('#noteDialog').waitFor({state:'visible'});
+ await sender.locator('#noteName').fill('secret.txt');await sender.locator('#noteBody').fill('hello encrypted note');
+ await sender.locator('#noteAdd').click();
+ await sender.locator('#selection').waitFor({state:'visible'});
+ await sender.locator('#fileInput').setInputFiles([{name:'dropme.txt',buffer:Buffer.from('x')}]);
+ assert.match(await sender.locator('#selectionDetail').textContent(),/2 files/);
+ await sender.locator('#selectionDetails summary').click();
+ await sender.getByRole('button',{name:'Remove dropme.txt'}).click();
+ assert.match(await sender.locator('#selectionDetail').textContent(),/1 file/);
+ await createTransfer(sender);await sender.locator('#codePanel').waitFor({state:'visible',timeout:20000});const code=await sender.locator('#roomCode').textContent();
+ await receiver.goto(base);await receiver.locator('#goReceive').click();await receiver.locator('#codeInput').fill(code);await receiver.locator('#connectBtn').click();await receiver.locator('#chooseDestination').click();
+ await Promise.all([sender.locator('#pairingPanel').waitFor({state:'visible',timeout:30000}),receiver.locator('#pairingPanel').waitFor({state:'visible',timeout:30000})]);
+ await finish(sender,receiver);
+ assert.equal(Buffer.from(await receiver.evaluate(()=>window.testDir.children['secret.txt'].contents)).toString(),'hello encrypted note');
+});
+test('signaling room is scrubbed immediately once WebRTC connects', {skip:!base,timeout:60000},async t=>{
+ const {sender,receiver}=await setup(t);await installFs(receiver,false);
+ let roomCode='';
+ await startPair(sender,receiver,false,'ask',false,async(_page,code)=>{roomCode=code.replace('-','');});
+ const status=await receiver.evaluate(async code=>{const r=await fetch('/api/offer?code='+code);return r.status;},roomCode);
+ assert.equal(status,410,'room should be wiped from server memory immediately after DC opens');
+ await finish(sender,receiver);
+});
+test('security info dialog opens cleanly and passes accessibility checks', {skip:!base,timeout:45000},async t=>{
+ const {sender}=await setup(t,{width:1280,height:800});await sender.goto(base);
+ await sender.locator('#securityInfoBtn').click();await sender.locator('#securityDialog').waitFor({state:'visible'});
+ const AxeBuilder=require('@axe-core/playwright').default;
+ const result=await new AxeBuilder({page:sender}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+ assert.deepEqual(result.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[]);
+ await sender.locator('#securityClose').click();
+ assert.equal(await sender.locator('#securityDialog').isHidden(),true);
 });

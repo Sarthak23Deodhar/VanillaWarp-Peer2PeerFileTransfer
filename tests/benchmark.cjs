@@ -7,11 +7,11 @@ const engines=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const engine=process.env.VANILLAWARP_BROWSER_ENGINE||'chromium';
 const opts={headless:true};if(process.env.CHROME_PATH&&engine==='chromium'){opts.executablePath=process.env.CHROME_PATH;opts.args=['--no-sandbox','--no-zygote','--single-process'];}
 const source=fs.readFileSync('resources/app.js','utf8');
-const marker="previousSaved=reply(24*60*60*1000);s.dc.send('FILE_END');";
+const marker="previousSaved = reply(24 * 60 * 60 * 1000);s.dc.send('FILE_END');";
 if(!source.includes(marker))throw new Error('Benchmark baseline marker changed; update the comparison.');
 const baseline=source.replace(marker,"const baselineSaved=reply();s.dc.send('FILE_END');if(await baselineSaved!=='FILE_DONE')throw new Error('File was not saved.');");
 const smallCount=30, delay=80;
-const windowMarker='const window=adaptiveWindow(chunkSize);';
+const windowMarker='const window = adaptiveWindow(chunkSize);';
 if(!source.includes(windowMarker))throw new Error('Benchmark window marker changed; update the comparison.');
 const windowBaseline=source.replace(windowMarker,'const window={size:Math.max(1,Math.min(64,Math.floor(8*1024*1024/(chunkSize+28)))),observe(){}};');
 const prepBaseline=source.replace('const PREFETCH_CHUNKS = 4;', 'const PREFETCH_CHUNKS = 1;');
